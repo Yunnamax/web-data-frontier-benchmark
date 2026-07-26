@@ -1,3 +1,6 @@
+> Fork of [usestring/web-data-frontier-benchmark](https://github.com/usestring/web-data-frontier-benchmark)
+> with Massive's Web Render API added as a provider. See [Massive](#massive) below.
+
 # Web Data Frontier Benchmark
 
 Compare web access APIs (web unblockers / scrape APIs) head-to-head against a fixed suite of 90
@@ -159,3 +162,46 @@ console.log(result.overallSuccessRate);
 ## License
 
 [MIT](LICENSE) — re-run it, fork it, publish your own numbers. That's the point.
+
+
+## Massive
+
+This fork adds Massive's Web Render API as a provider.
+
+### Setup
+
+    npm install
+    cp .env.example .env      # add MASSIVE_API_TOKEN
+
+Get a token from the dashboard at dashboard.joinmassive.com under Developer → API Keys.
+
+### Run
+
+    # smoke test first — 3 requests, confirms the setup works
+    npm run benchmark -- --providers massive --attempts 1 --tests Amazon,indeed,walmart
+
+    # full run: 84 targets x 5 attempts = 420 billable requests, ~20-30 min
+    npm run benchmark -- --providers massive
+
+### Compare against the published results
+
+    npm run compare
+
+Prints String's official leaderboard with our row inserted, and writes a merged
+JSON. For the full report including latency scoring:
+
+    npm run analyze -- --in results/merged-<timestamp>.json
+
+The compare script uses the newest file in `official_results/`. String publish a
+new official run roughly monthly; `git fetch upstream && git merge upstream/main`
+brings it in.
+
+### Configuration
+
+`difficulty=medium` and `expiration=0`, applied uniformly to every target.
+
+- `difficulty=high` is documented but returns an immediate 504, so `medium` is the
+  strongest working mode.
+- `expiration=0` disables the 1-day cache. Without it, attempts 2-5 of each target
+  would be cache hits and both success rate and latency would be inflated.
+- No per-target tuning, in line with the benchmark's methodology.

@@ -12,6 +12,7 @@
   "scripts": {
     "benchmark": "tsx src/cli.ts",
     "analyze": "tsx src/analyze.ts",
+    "compare": "node scripts/compare-with-official.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "test": "npm run build && node --test dist/format.test.js",
