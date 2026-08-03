@@ -1,0 +1,110 @@
+# Runs the Web Data Frontier Benchmark against Massive from a fixed cloud
+# environment, so results are reproducible rather than tied to whichever laptop
+# happened to run them.
+#
+# Trigger: Actions tab -> "Benchmark" -> "Run workflow".
+# Requires repo secret MASSIVE_API_TOKEN.
+
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      providers:
+        description: "Providers to run (comma-separated). Blank = every provider with a key set."
+        required: false
+        default: "massive"
+      attempts:
+        description: "Attempts per target. 5 matches the published runs; use 1 for a cheap smoke test."
+        required: false
+        default: "5"
+      tests:
+        description: "Targets to run (comma-separated). Blank = all 90."
+        required: false
+        default: ""
+
+  # Monthly, a few days after String usually publish, so the comparison is fresh.
+  schedule:
+    - cron: "0 6 1 * *"
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    # A full run is 450 requests with up to a 90s timeout each; 3h is generous headroom.
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        # HUSKY=0 skips the `prepare` hook — husky installs git hooks and fails on CI.
+        run: HUSKY=0 npm ci
+
+      - name: Record run conditions
+        run: |
+          {
+            echo "### Run conditions"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Runner | \`${{ runner.os }}\` on GitHub-hosted \`ubuntu-latest\` |"
+            echo "| Region | GitHub-hosted (US East, not guaranteed) |"
+            echo "| Node | \`$(node -v)\` |"
+            echo "| Providers | \`${{ inputs.providers || 'all with keys' }}\` |"
+            echo "| Attempts | \`${{ inputs.attempts || '5' }}\` |"
+            echo "| Targets | \`${{ inputs.tests || 'all' }}\` |"
+            echo "| Started | \`$(date -u +'%Y-%m-%d %H:%M UTC')\` |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run benchmark
+        env:
+          MASSIVE_API_TOKEN: ${{ secrets.MASSIVE_API_TOKEN }}
+        run: |
+          ARGS=""
+          [ -n "${{ inputs.providers }}" ] && ARGS="$ARGS --providers ${{ inputs.providers }}"
+          [ -n "${{ inputs.attempts }}" ]  && ARGS="$ARGS --attempts ${{ inputs.attempts }}"
+          [ -n "${{ inputs.tests }}" ]     && ARGS="$ARGS --tests ${{ inputs.tests }}"
+          echo "Running: npm run benchmark -- $ARGS"
+          npm run benchmark -- $ARGS 2>&1 | tee run.log
+
+      - name: Compare against the published leaderboard
+        if: always()
+        run: |
+          if [ -f scripts/compare-with-official.mjs ]; then
+            node scripts/compare-with-official.mjs 2>&1 | tee compare.log || true
+          fi
+
+      - name: Publish results to the job summary
+        if: always()
+        run: |
+          {
+            echo "### Leaderboard"
+            echo ""
+            echo '```'
+            if [ -f compare.log ]; then
+              cat compare.log
+            else
+              tail -40 run.log
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ github.run_number }}
+          path: |
+            results/
+            run.log
+            compare.log
+          retention-days: 90
+          if-no-files-found: warn
